@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AR Attendance Hunt — Custom</title>
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <style>
+    html, body { margin:0; height:100%; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    .ui { position:fixed; inset:auto 0 0 0; background:rgba(0,0,0,.55); color:#fff; padding:8px 10px; display:flex; gap:10px; align-items:center; z-index:5; }
+    .pill { background:#111827; border:1px solid #374151; border-radius:999px; padding:4px 10px; font-size:12px; }
+    .toast { position:fixed; top: 16px; left:50%; transform:translateX(-50%); background:#111827; color:#fff; padding:10px 14px; border-radius:10px; z-index:6; display:none; }
+    .start { position:fixed; inset:0; background:#0b1020; color:#fff; display:flex; align-items:center; justify-content:center; z-index:10; }
+    .card { width:min(760px,92%); background:#111827; border:1px solid #374151; border-radius:16px; padding:18px; text-align:center; }
+    .card h1 { margin: 6px 0 8px; }
+    .card ol { text-align:left; line-height:1.5; max-width:640px; margin:10px auto; }
+    button { appearance:none; border:none; background:#2563eb; color:#fff; padding:10px 14px; border-radius:10px; font-weight:600; cursor:pointer; }
+    button.secondary { background:#e5e7eb; color:#111827; }
+    .legend { position:fixed; right:10px; top:10px; background:rgba(255,255,255,.9); padding:10px 12px; border-radius:12px; z-index:4; font-size:12px; }
+  </style>
+</head>
+<body>
+  <div id="start" class="start">
+    <div class="card">
+      <h1>AR Attendance Hunt</h1>
+      <p>Tap <b>Enter AR</b>, allow camera, then look around—tap each avatar to mark present.</p>
+      <div style="display:flex; gap:8px; justify-content:center; margin-top:10px;">
+        <button id="enter">Enter AR</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">💡 Tap avatars to mark Present</div>
+  <div id="toast" class="toast"></div>
+
+  <div class="ui">
+    <div class="pill">Present: <span id="presentCount">0</span>/<span id="totalCount">0</span></div>
+    <div class="pill">Teacher: <span id="teacherName">(you)</span></div>
+    <div class="pill">Class: <span id="className">Homeroom</span></div>
+    <button id="finish" class="secondary" style="margin-left:auto;">Finish</button>
+  </div>
+
+  <a-scene id="scene" embedded xr-mode-ui="enterAREnabled: true" renderer="colorManagement: true; antialias: true">
+    <a-assets>
+      <a-asset-item id="avatarModel" src="https://modelviewer.dev/shared-assets/models/Astronaut.glb"></a-asset-item>
+    </a-assets>
+
+    <a-entity id="rig" position="0 0 0">
+      <a-entity id="camera" camera look-controls position="0 1.6 0"></a-entity>
+    </a-entity>
+    <a-entity id="avatars"></a-entity>
+
+    <a-entity light="type: ambient; intensity: 1"></a-entity>
+    <a-entity light="type: directional; intensity: 0.6" position="0 1 1"></a-entity>
+  </a-scene>
+
+<script>
+const STUDENTS = [
+  { id: '1001', first: 'Mia', last: 'Moore', class: 'K' },
+  { id: '1002', first: 'Isabella', last: 'Martinez', class: 'K' },
+  { id: '1003', first: 'Harper', last: 'Martinez', class: 'K' },
+  { id: '1004', first: 'Ava', last: 'Johnson', class: 'K' },
+  { id: '1005', first: 'Benjamin', last: 'Smith', class: 'K' },
+  { id: '1006', first: 'Abigail', last: 'Williams', class: 'K' },
+  { id: '1007', first: 'Sophia', last: 'Williams', class: 'K' },
+  { id: '1008', first: 'Sophia', last: 'Jones', class: 'K' },
+  { id: '1009', first: 'Mason', last: 'Williams', class: 'K' },
+  { id: '1010', first: 'Alexander', last: 'Smith', class: 'K' },
+  { id: '1011', first: 'Mia', last: 'Johnson', class: '1' },
+  { id: '1012', first: 'Ethan', last: 'Thomas', class: '1' },
+  { id: '1013', first: 'Evelyn', last: 'Thomas', class: '1' },
+  { id: '1014', first: 'James', last: 'Martinez', class: '1' },
+  { id: '1015', first: 'Evelyn', last: 'Wilson', class: '1' },
+  { id: '1016', first: 'Logan', last: 'Davis', class: '1' },
+  { id: '1017', first: 'Benjamin', last: 'Jackson', class: '1' },
+  { id: '1018', first: 'Evelyn', last: 'Thomas', class: '1' },
+  { id: '1019', first: 'Olivia', last: 'Lopez', class: '1' },
+  { id: '1020', first: 'Mason', last: 'Hernandez', class: '1' },
+  { id: '1021', first: 'Mason', last: 'Wilson', class: '2' },
+  { id: '1022', first: 'Sophia', last: 'Wilson', class: '2' },
+  { id: '1023', first: 'Emma', last: 'Garcia', class: '2' },
+  { id: '1024', first: 'Lucas', last: 'Lopez', class: '2' },
+  { id: '1025', first: 'Mia', last: 'Lopez', class: '2' },
+  { id: '1026', first: 'Liam', last: 'Smith', class: '2' },
+  { id: '1027', first: 'Mia', last: 'Johnson', class: '2' },
+  { id: '1028', first: 'Aiden', last: 'Smith', class: '2' },
+  { id: '1029', first: 'Evelyn', last: 'Thomas', class: '2' },
+  { id: '1030', first: 'Amelia', last: 'Hernandez', class: '2' },
+  { id: '1031', first: 'Liam', last: 'Jones', class: '3' },
+  { id: '1032', first: 'Mia', last: 'Wilson', class: '3' },
+  { id: '1033', first: 'Mia', last: 'Hernandez', class: '3' },
+  { id: '1034', first: 'Isabella', last: 'Moore', class: '3' },
+  { id: '1035', first: 'Emma', last: 'Jones', class: '3' },
+  { id: '1036', first: 'Abigail', last: 'Anderson', class: '3' },
+  { id: '1037', first: 'Lucas', last: 'Miller', class: '3' },
+  { id: '1038', first: 'Olivia', last: 'Smith', class: '3' },
+  { id: '1039', first: 'Lucas', last: 'Wilson', class: '3' },
+  { id: '1040', first: 'Mia', last: 'Wilson', class: '3' },
+  { id: '1041', first: 'Liam', last: 'Garcia', class: '4' },
+  { id: '1042', first: 'Amelia', last: 'Taylor', class: '4' },
+  { id: '1043', first: 'Aiden', last: 'Davis', class: '4' },
+  { id: '1044', first: 'Sophia', last: 'Williams', class: '4' },
+  { id: '1045', first: 'Logan', last: 'Jackson', class: '4' },
+  { id: '1046', first: 'Ethan', last: 'Anderson', class: '4' },
+  { id: '1047', first: 'Logan', last: 'Williams', class: '4' },
+  { id: '1048', first: 'Emma', last: 'Rodriguez', class: '4' },
+  { id: '1049', first: 'James', last: 'Garcia', class: '4' },
+  { id: '1050', first: 'Mason', last: 'Taylor', class: '4' },
+  { id: '1051', first: 'Harper', last: 'Hernandez', class: '5' },
+  { id: '1052', first: 'Ava', last: 'Davis', class: '5' },
+  { id: '1053', first: 'Mia', last: 'Lopez', class: '5' },
+  { id: '1054', first: 'Alexander', last: 'Johnson', class: '5' },
+  { id: '1055', first: 'Olivia', last: 'Brown', class: '5' },
+  { id: '1056', first: 'Mason', last: 'Davis', class: '5' },
+  { id: '1057', first: 'Amelia', last: 'Gonzalez', class: '5' },
+  { id: '1058', first: 'Mia', last: 'Johnson', class: '5' },
+  { id: '1059', first: 'Logan', last: 'Garcia', class: '5' },
+  { id: '1060', first: 'Benjamin', last: 'Anderson', class: '5' }
+];
+
+const GAS_URL = 'https://script.google.com/a/macros/hcz.org/s/AKfycbxvYN2WYkd667urWptGzWFBgcEvF83Iv8r9IyuSvWkvXaOdQVZwTWSV7euBqmF97fm8/exec'; // user webhook
+let TEACHER_NAME = 'Ms. Smith';
+let CLASS_NAME   = 'Homeroom';
+
+const avatarsRoot = document.getElementById('avatars');
+const toastEl = document.getElementById('toast');
+const presentEl = document.getElementById('presentCount');
+const totalEl = document.getElementById('totalCount');
+const teacherEl = document.getElementById('teacherName');
+const classEl = document.getElementById('className');
+
+let presentSet = new Set();
+
+function showToast(msg, ms=1500){
+  toastEl.textContent = msg;
+  toastEl.style.display = 'block';
+  setTimeout(()=> toastEl.style.display = 'none', ms);
+}
+
+function polarToCartesian(r, angleDeg){
+  const a = angleDeg * Math.PI/180;
+  return { x: r * Math.cos(a), z: r * Math.sin(a) };
+}
+
+function makeAvatar(student, idx, total){
+  const radius = 3 + (idx % 3) * 0.25;
+  const angle  = (360 / total) * idx;
+  const pos = polarToCartesian(radius, angle);
+  const y = 0;
+
+  const group = document.createElement('a-entity');
+  group.setAttribute('position', `${pos.x} ${y} ${pos.z}`);
+  group.setAttribute('look-at', '#camera');
+  group.setAttribute('avatar-id', student.id);
+
+  const model = document.createElement('a-entity');
+  model.setAttribute('gltf-model', '#avatarModel');
+  model.setAttribute('scale', '0.7 0.7 0.7');
+  model.setAttribute('rotation', '0 180 0');
+
+  const label = document.createElement('a-entity');
+  label.setAttribute('text', `value: ${student.first} ${student.last}; align: center; width: 2.5; color: #fff;`);
+  label.setAttribute('position', '0 1.9 0');
+
+  const ring = document.createElement('a-entity');
+  ring.setAttribute('geometry', 'primitive: ring; radiusInner: 0.35; radiusOuter: 0.45');
+  ring.setAttribute('rotation', '-90 0 0');
+  ring.setAttribute('material', 'color: #ef4444; opacity: 0.9');
+  ring.setAttribute('position', '0 0.02 0');
+
+  group.appendChild(model);
+  group.appendChild(label);
+  group.appendChild(ring);
+
+  group.addEventListener('click', async ()=>{ await onMarkPresent(student, ring, group); });
+
+  return group;
+}
+
+async function onMarkPresent(student, ringEl, groupEl){
+  if (presentSet.has(student.id)){
+    showToast(`${student.first} already marked present`);
+    return;
+  }
+  try{
+    ringEl.setAttribute('material', 'color: #10b981; opacity: 0.95');
+    groupEl.setAttribute('animation__pop', 'property: scale; to: 1.1 1.1 1.1; dur: 140; dir: alternate');
+
+    const payload = { studentId: student.id, first: student.first, last: student.last,
+      className: CLASS_NAME, teacher: TEACHER_NAME, status: 'Present', ts: new Date().toISOString() };
+
+    if (GAS_URL.includes('script.google.com')){
+      await fetch(GAS_URL, {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: JSON.stringify(payload) }});
+    }
+
+    presentSet.add(student.id);
+    presentEl.textContent = presentSet.size;
+    showToast(`Marked Present: ${student.first}`);
+  }catch(err){
+    console.error(err);
+    showToast('Network error — not logged');
+  }
+}
+
+function spawnAvatars(){
+  avatarsRoot.innerHTML = '';
+  totalEl.textContent = STUDENTS.length;
+  presentEl.textContent = presentSet.size;
+  STUDENTS.forEach((s, i)=>{ avatarsRoot.appendChild(makeAvatar(s, i, STUDENTS.length)); });
+}
+
+function enterAR(){
+  document.getElementById('start').style.display = 'none';
+  const t = prompt('Teacher name', TEACHER_NAME); if (t) TEACHER_NAME = t;
+  const c = prompt('Class/Section', CLASS_NAME); if (c) CLASS_NAME = c;
+  teacherEl.textContent = TEACHER_NAME;
+  classEl.textContent = CLASS_NAME;
+  spawnAvatars();
+}
+
+function finishSession(){
+  const remaining = STUDENTS.length - presentSet.size;
+  alert(`Attendance submitted. Present: ${presentSet.size}. Missing: ${remaining}.`);
+}
+
+document.getElementById('enter').addEventListener('click', enterAR);
+document.getElementById('finish').addEventListener('click', finishSession);
+</script>
+</body>
+</html>
