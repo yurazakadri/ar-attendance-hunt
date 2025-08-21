@@ -3,8 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AR Attendance Hunt — Custom</title>
+  <title>AR Attendance Hunt — Fixed</title>
+
+  <!-- A-Frame core -->
   <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <!-- Look-at component (to face labels toward camera) -->
+  <script src="https://cdn.jsdelivr.net/gh/ngokevin/aframe-look-at-component@0.8.0/dist/aframe-look-at-component.min.js"></script>
+
   <style>
     html, body { margin:0; height:100%; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
     .ui { position:fixed; inset:auto 0 0 0; background:rgba(0,0,0,.55); color:#fff; padding:8px 10px; display:flex; gap:10px; align-items:center; z-index:5; }
@@ -13,13 +18,13 @@
     .start { position:fixed; inset:0; background:#0b1020; color:#fff; display:flex; align-items:center; justify-content:center; z-index:10; }
     .card { width:min(760px,92%); background:#111827; border:1px solid #374151; border-radius:16px; padding:18px; text-align:center; }
     .card h1 { margin: 6px 0 8px; }
-    .card ol { text-align:left; line-height:1.5; max-width:640px; margin:10px auto; }
+    .legend { position:fixed; right:10px; top:10px; background:rgba(255,255,255,.9); padding:10px 12px; border-radius:12px; z-index:4; font-size:12px; }
     button { appearance:none; border:none; background:#2563eb; color:#fff; padding:10px 14px; border-radius:10px; font-weight:600; cursor:pointer; }
     button.secondary { background:#e5e7eb; color:#111827; }
-    .legend { position:fixed; right:10px; top:10px; background:rgba(255,255,255,.9); padding:10px 12px; border-radius:12px; z-index:4; font-size:12px; }
   </style>
 </head>
 <body>
+  <!-- Start overlay -->
   <div id="start" class="start">
     <div class="card">
       <h1>AR Attendance Hunt</h1>
@@ -33,28 +38,48 @@
   <div class="legend">💡 Tap avatars to mark Present</div>
   <div id="toast" class="toast"></div>
 
-  <div class="ui">
+  <!-- DOM overlay root for WebXR -->
+  <div id="uiRoot" class="ui">
     <div class="pill">Present: <span id="presentCount">0</span>/<span id="totalCount">0</span></div>
     <div class="pill">Teacher: <span id="teacherName">(you)</span></div>
     <div class="pill">Class: <span id="className">Homeroom</span></div>
     <button id="finish" class="secondary" style="margin-left:auto;">Finish</button>
   </div>
 
-  <a-scene id="scene" embedded xr-mode-ui="enterAREnabled: true" renderer="colorManagement: true; antialias: true">
+  <!-- A-Frame Scene -->
+  <a-scene id="scene"
+           embedded
+           xr-mode-ui="enterAREnabled: true"
+           webxr="optionalFeatures: hit-test, dom-overlay; overlayElement: #uiRoot"
+           renderer="colorManagement: true; antialias: true">
     <a-assets>
+      <!-- Sample lightweight 3D avatar model -->
       <a-asset-item id="avatarModel" src="https://modelviewer.dev/shared-assets/models/Astronaut.glb"></a-asset-item>
     </a-assets>
 
+    <!-- Camera rig with a cursor that uses screen taps/clicks as ray origin -->
     <a-entity id="rig" position="0 0 0">
-      <a-entity id="camera" camera look-controls position="0 1.6 0"></a-entity>
+      <a-entity id="camera" camera look-controls position="0 1.6 0">
+        <a-entity cursor="rayOrigin: mouse"
+                  raycaster="objects: [avatar]; interval: 100"></a-entity>
+      </a-entity>
     </a-entity>
+
+    <!-- Avatars root -->
     <a-entity id="avatars"></a-entity>
 
+    <!-- Lighting -->
     <a-entity light="type: ambient; intensity: 1"></a-entity>
     <a-entity light="type: directional; intensity: 0.6" position="0 1 1"></a-entity>
   </a-scene>
 
 <script>
+// --------- CONFIG ---------
+const GAS_URL = 'https://script.google.com/a/macros/hcz.org/s/AKfycbxvYN2WYkd667urWptGzWFBgcEvF83Iv8r9IyuSvWkvXaOdQVZwTWSV7euBqmF97fm8/exec';
+let TEACHER_NAME = 'Ms. Smith';
+let CLASS_NAME   = 'Homeroom';
+
+// Roster (sample 60; replace as needed)
 const STUDENTS = [
   { id: '1001', first: 'Mia', last: 'Moore', class: 'K' },
   { id: '1002', first: 'Isabella', last: 'Martinez', class: 'K' },
@@ -118,17 +143,14 @@ const STUDENTS = [
   { id: '1060', first: 'Benjamin', last: 'Anderson', class: '5' }
 ];
 
-const GAS_URL = 'https://script.google.com/a/macros/hcz.org/s/AKfycbxvYN2WYkd667urWptGzWFBgcEvF83Iv8r9IyuSvWkvXaOdQVZwTWSV7euBqmF97fm8/exec'; // user webhook
-let TEACHER_NAME = 'Ms. Smith';
-let CLASS_NAME   = 'Homeroom';
-
+// --------- DOM & State ---------
+const scene = document.getElementById('scene');
 const avatarsRoot = document.getElementById('avatars');
 const toastEl = document.getElementById('toast');
 const presentEl = document.getElementById('presentCount');
 const totalEl = document.getElementById('totalCount');
 const teacherEl = document.getElementById('teacherName');
 const classEl = document.getElementById('className');
-
 let presentSet = new Set();
 
 function showToast(msg, ms=1500){
@@ -146,33 +168,37 @@ function makeAvatar(student, idx, total){
   const radius = 3 + (idx % 3) * 0.25;
   const angle  = (360 / total) * idx;
   const pos = polarToCartesian(radius, angle);
-  const y = 0;
+  const y = 0; // floor level
 
   const group = document.createElement('a-entity');
   group.setAttribute('position', `${pos.x} ${y} ${pos.z}`);
-  group.setAttribute('look-at', '#camera');
+  group.setAttribute('avatar', ''); // mark selectable
   group.setAttribute('avatar-id', student.id);
 
+  // Model
   const model = document.createElement('a-entity');
   model.setAttribute('gltf-model', '#avatarModel');
   model.setAttribute('scale', '0.7 0.7 0.7');
   model.setAttribute('rotation', '0 180 0');
 
+  // Label
   const label = document.createElement('a-entity');
   label.setAttribute('text', `value: ${student.first} ${student.last}; align: center; width: 2.5; color: #fff;`);
+  label.setAttribute('look-at', '#camera');
   label.setAttribute('position', '0 1.9 0');
 
+  // Status ring
   const ring = document.createElement('a-entity');
   ring.setAttribute('geometry', 'primitive: ring; radiusInner: 0.35; radiusOuter: 0.45');
   ring.setAttribute('rotation', '-90 0 0');
-  ring.setAttribute('material', 'color: #ef4444; opacity: 0.9');
+  ring.setAttribute('material', 'color: #ef4444; opacity: 0.9'); // red = not marked
   ring.setAttribute('position', '0 0.02 0');
 
   group.appendChild(model);
   group.appendChild(label);
   group.appendChild(ring);
 
-  group.addEventListener('click', async ()=>{ await onMarkPresent(student, ring, group); });
+  group.addEventListener('click', ()=> onMarkPresent(student, ring, group));
 
   return group;
 }
@@ -183,14 +209,26 @@ async function onMarkPresent(student, ringEl, groupEl){
     return;
   }
   try{
-    ringEl.setAttribute('material', 'color: #10b981; opacity: 0.95');
+    // optimistic UI
+    ringEl.setAttribute('material', 'color: #10b981; opacity: 0.95'); // green
     groupEl.setAttribute('animation__pop', 'property: scale; to: 1.1 1.1 1.1; dur: 140; dir: alternate');
 
-    const payload = { studentId: student.id, first: student.first, last: student.last,
-      className: CLASS_NAME, teacher: TEACHER_NAME, status: 'Present', ts: new Date().toISOString() };
+    const payload = {
+      studentId: student.id,
+      first: student.first,
+      last: student.last,
+      className: CLASS_NAME,
+      teacher: TEACHER_NAME,
+      status: 'Present',
+      ts: new Date().toISOString()
+    };
 
-    if (GAS_URL.includes('script.google.com')){
-      await fetch(GAS_URL, {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: JSON.stringify(payload) }});
+    if (GAS_URL && GAS_URL.includes('script.google.com')){
+      await fetch(GAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
     }
 
     presentSet.add(student.id);
@@ -206,7 +244,7 @@ function spawnAvatars(){
   avatarsRoot.innerHTML = '';
   totalEl.textContent = STUDENTS.length;
   presentEl.textContent = presentSet.size;
-  STUDENTS.forEach((s, i)=>{ avatarsRoot.appendChild(makeAvatar(s, i, STUDENTS.length)); });
+  STUDENTS.forEach((s, i)=> avatarsRoot.appendChild(makeAvatar(s, i, STUDENTS.length)));
 }
 
 function enterAR(){
@@ -216,6 +254,10 @@ function enterAR(){
   teacherEl.textContent = TEACHER_NAME;
   classEl.textContent = CLASS_NAME;
   spawnAvatars();
+
+  // Programmatically request AR session
+  const scn = document.querySelector('a-scene');
+  if (scn && scn.enterVR) { scn.enterVR(); }
 }
 
 function finishSession(){
